@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffffff">
+<title>Run.Go</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+/* ---------- Theme ---------- */
+:root{
+  --bg:#fff; --fg:#000; --muted:#3d3d3d; --card:#f1f1ee; --line:#c9c9c4;
+  --go:#0a7a2f; --go-fg:#fff; --pause:#ffc400; --pause-fg:#000; --stop:#b3001b;
+  --warn-bg:#ffe27a; --err-bg:#ffd1d6; --bar:96px;
+}
+:root[data-theme="dark"]{
+  --bg:#000; --fg:#fff; --muted:#cfcfcf; --card:#151515; --line:#3a3a3a;
+  --go:#35e06f; --go-fg:#000; --pause:#ffd23f; --stop:#ff5c6c;
+  --warn-bg:#4a3a00; --err-bg:#56000d;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  user-select:none;-webkit-user-select:none}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation;border:2px solid var(--line);background:var(--card);
+  border-radius:14px;min-height:48px;padding:8px 14px;font-weight:700}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:4px solid #1a73e8;outline-offset:2px}
+
+/* ---------- Layout ---------- */
+#app{display:flex;flex-direction:column;height:100vh;height:100dvh;max-width:900px;margin:0 auto}
+header{display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
+h1{font-size:1.35rem;font-weight:900;font-style:italic;margin-right:auto;white-space:nowrap}
+#gps{font-size:.85rem;min-height:44px;padding:4px 10px;white-space:nowrap}
+#gps::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:#888;margin-right:6px}
+#gps[data-q="good"]::before{background:#12a84a}
+#gps[data-q="weak"]::before{background:#e69b00}
+#gps[data-q="bad"]::before{background:#e0001f}
+header .nav{font-size:.9rem;padding:4px 10px}
+#messages{padding:0 12px}
+.msg{display:flex;gap:8px;align-items:center;background:var(--warn-bg);border-radius:12px;padding:8px 8px 8px 12px;
+  margin-bottom:6px;font-weight:600;font-size:.95rem;line-height:1.3}
+.msg.error{background:var(--err-bg)}
+.msg span{flex:1;user-select:text}
+.msg button{min-height:40px;min-width:40px;padding:0;background:transparent;border:0;font-size:1.4rem}
+
+main{flex:1;min-height:0;display:grid;gap:8px;padding:0 12px 8px;
+  grid-template-columns:1fr 1fr;grid-template-rows:auto 1.35fr 1.35fr 1fr;
+  grid-template-areas:"state state" "pace pace" "dist dist" "time avg"}
+#state{text-align:center;font-weight:800;text-transform:uppercase;letter-spacing:.08em;font-size:.9rem}
+.tile{background:var(--card);border-radius:18px;display:flex;flex-direction:column;justify-content:center;
+  align-items:center;min-height:0;min-width:0;container-type:size;overflow:hidden}
+.tile .label{font-size:clamp(.75rem,13cqh,1.05rem);font-weight:800;text-transform:uppercase;color:var(--muted);letter-spacing:.04em}
+.tile .value{font-weight:900;font-variant-numeric:tabular-nums;line-height:1;white-space:nowrap;letter-spacing:-.02em;
+  font-size:min(68cqh,27cqw)}
+#tPace{grid-area:pace}#tDist{grid-area:dist}#tTime{grid-area:time}#tAvg{grid-area:avg}
+#tTime .value,#tAvg .value{font-size:min(55cqh,23cqw)}
+#tTime .value.long{font-size:min(55cqh,18cqw)}
+
+@media (orientation:landscape) and (max-height:600px){
+  :root{--bar:76px}
+  header{padding-top:4px;padding-bottom:4px}
+  .msg{font-size:.78rem;padding:0 4px 0 10px;margin-bottom:3px}
+  .msg button{min-height:32px}
+  main{grid-template-rows:auto 1.5fr 1fr;grid-template-areas:"state state" "pace dist" "time avg"}
+}
+
+/* ---------- Bottom controls (always visible) ---------- */
+#bar{display:grid;grid-template-columns:64px 72px 1fr 64px;gap:8px;align-items:stretch;
+  height:calc(var(--bar) + env(safe-area-inset-bottom));padding:8px 12px calc(8px + env(safe-area-inset-bottom));
+  border-top:2px solid var(--line);background:var(--bg);position:relative;z-index:20}
+#bar button{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px;font-size:.75rem;line-height:1.15}
+#bar .icon{font-size:1.6rem;line-height:1.1}
+#main{font-size:1.5rem!important;text-transform:uppercase;background:var(--go);color:var(--go-fg);border-color:var(--go)}
+#main[data-mode="pause"]{background:var(--pause);color:var(--pause-fg);border-color:var(--pause)}
+#stop{color:var(--stop);border-color:var(--stop);position:relative;overflow:hidden;touch-action:none;-webkit-touch-callout:none}
+#stop i{position:absolute;left:0;bottom:0;width:100%;height:0;background:var(--stop);opacity:.35}
+#stop.holding i{height:100%;transition:height 1s linear}
+#mute[aria-pressed="true"]{background:var(--stop);border-color:var(--stop);color:var(--bg)}
+
+/* ---------- Panels ---------- */
+.panel{position:fixed;left:0;right:0;top:0;bottom:calc(var(--bar) + env(safe-area-inset-bottom));
+  background:var(--bg);overflow-y:auto;z-index:10;padding:calc(12px + env(safe-area-inset-top)) 16px 24px}
+.panel>div{max-width:640px;margin:0 auto}
+.head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px}
+h2{font-size:1.5rem}
+fieldset{border:0;border-top:2px solid var(--line);padding:12px 0}
+legend{font-weight:800;padding-right:8px}
+.check{display:flex;align-items:center;gap:12px;min-height:48px;font-size:1.05rem}
+.check input{width:26px;height:26px;accent-color:#0a7a2f}
+select,input[type=number]{width:100%;min-height:52px;border:2px solid var(--line);border-radius:12px;background:var(--card);padding:0 12px;margin:4px 0}
+option{background:var(--bg);color:var(--fg)}
+input[type=range]{width:100%;height:44px;accent-color:#0a7a2f}
+.wide{width:100%;margin-top:8px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+.stats div{background:var(--card);border-radius:14px;padding:12px;text-align:center}
+.stats b{display:block;font-size:2rem;font-variant-numeric:tabular-nums}
+.stats small{font-weight:700;color:var(--muted);text-transform:uppercase}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:1.1rem}
+th,td{text-align:left;padding:10px 4px;border-bottom:1px solid var(--line)}
+.run{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;margin-bottom:8px;min-height:60px;align-items:center}
+.note{color:var(--muted);font-size:.95rem;line-height:1.4;margin:8px 0}
+#stateRow{grid-area:state;display:flex;justify-content:center;align-items:center;gap:12px}
+#pocketBtn{min-height:40px;padding:2px 12px;font-size:.85rem}
+#pocket{position:fixed;inset:0;z-index:50;background:#000;color:#8a8a8a;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px;touch-action:none;
+  -webkit-touch-callout:none;font-variant-numeric:tabular-nums}
+#pocket b{font-size:min(18vw,18vh);line-height:1}
+#unlock{background:#111;color:#aaa;border-color:#444;min-height:72px;width:min(320px,100%);margin-top:24px}
+#unlock.holding{background:#333}
+</style>
+</head>
+<body>
+<noscript>Run.Go needs JavaScript turned on.</noscript>
+<div id="app">
+  <header>
+    <h1>Run.Go</h1>
+    <button id="gps" data-q="off" title="Tap to check GPS">GPS off</button>
+    <button class="nav" id="openHistory">History</button>
+    <button class="nav" id="openSettings">Settings</button>
+  </header>
+  <div id="messages" aria-live="assertive"></div>
+  <main>
+    <div id="stateRow"><div id="state" role="status">Ready</div><button id="pocketBtn" hidden>🔒 Pocket mode</button></div>
+    <section class="tile" id="tPace"><div class="label">Pace <span class="pu">/km</span></div><div class="value" id="pace">--:--</div></section>
+    <section class="tile" id="tDist"><div class="label">Distance <span class="du">km</span></div><div class="value" id="dist">0.00</div></section>
+    <section class="tile" id="tTime"><div class="label">Time</div><div class="value" id="time">00:00</div></section>
+    <section class="tile" id="tAvg"><div class="label">Avg <span class="pu">/km</span></div><div class="value" id="avg">--:--</div></section>
+  </main>
+  <nav id="bar" aria-label="Run controls">
+    <button id="mute" aria-pressed="false"><span class="icon">🔊</span><span>Mute</span></button>
+    <button id="stop" disabled aria-label="Hold to stop run"><i></i><span class="icon">■</span><span>Hold stop</span></button>
+    <button id="main">Start</button>
+    <button id="say"><span class="icon">📣</span><span>Say now</span></button>
+  </nav>
+</div>
+
+<div id="pocket" hidden>
+  <b id="pkTime">00:00</b><div id="pkInfo"></div>
+  <button id="unlock">Hold to unlock</button>
+</div>
+
+<div class="panel" id="settingsPanel" hidden><div>
+  <div class="head"><h2>Settings</h2><button data-close>Done</button></div>
+  <fieldset>
+    <legend>Units and screen</legend>
+    <select id="sUnit" aria-label="Units"><option value="km">Kilometers (min/km)</option><option value="mi">Miles (min/mi)</option></select>
+    <select id="sTheme" aria-label="Screen colors"><option value="light">Light (best in sunlight)</option><option value="dark">Dark (best at night)</option></select>
+  </fieldset>
+  <fieldset>
+    <legend>Announce these</legend>
+    <label class="check"><input type="checkbox" id="mDistance">Total distance</label>
+    <label class="check"><input type="checkbox" id="mTime">Elapsed time</label>
+    <label class="check"><input type="checkbox" id="mPace">Current pace</label>
+    <label class="check"><input type="checkbox" id="mAvg">Average pace</label>
+  </fieldset>
+  <fieldset>
+    <legend>How often</legend>
+    <select id="sInterval" aria-label="Announcement interval"></select>
+    <input type="number" id="sCustom" min="0.1" step="0.1" inputmode="decimal" aria-label="Custom interval">
+  </fieldset>
+  <fieldset id="voiceSet">
+    <legend>Voice</legend>
+    <select id="sVoice" aria-label="Voice"></select>
+    <label for="sRate">Speech rate <b id="rateOut"></b></label>
+    <input type="range" id="sRate" min="0.7" max="1.6" step="0.1">
+    <button class="wide" id="testVoice">Test voice</button>
+  </fieldset>
+  <fieldset>
+    <legend>Background</legend>
+    <label class="check"><input type="checkbox" id="sBg">Try to keep running in the background</label>
+    <p class="note">Plays a near-silent sound during a run. It may pause your music, and some phones (especially iPhone) still stop GPS when locked. For reliable tracking, use Pocket mode and leave the screen unlocked.</p>
+  </fieldset>
+</div></div>
+
+<div class="panel" id="historyPanel" hidden><div>
+  <div class="head"><h2>History</h2><button data-close>Done</button></div>
+  <div id="historyList"></div>
+</div></div>
+
+<div class="panel" id="summaryPanel" hidden><div>
+  <div class="head"><h2>Run summary</h2><button data-close>Done</button></div>
+  <p class="note" id="sumDate"></p>
+  <div class="stats" id="sumStats"></div>
+  <table><thead><tr><th>Split</th><th>Time</th><th>Pace</th></tr></thead><tbody id="sumSplits"></tbody></table>
+  <p class="note" id="sumNote"></p>
+  <button class="wide" id="deleteRun">Delete this run</button>
+</div></div>
+
+<script>
+'use strict';
+/* ================= Constants ================= */
+const MAX_ACCURACY = 30;      // metres; worse fixes are ignored
+const MAX_SPEED = 9;          // m/s; faster than this between fixes is a GPS jump
+const MIN_STEP = 5, MAX_STEP = 15; // metres of movement needed before distance is added
+const PACE_WINDOW = 25000;    // ms rolling window for current pace
+const PACE_STALE = 10000;     // ms without movement before pace blanks
+const SIGNAL_LOST = 15000;    // ms without a usable fix
+const MAX_BRIDGE = 300000;    // ms; longest GPS gap bridged with a straight line
+const UNIT_M = { km: 1000, mi: 1609.344 };
+const UNIT_WORD = { km: 'kilometer', mi: 'mile' };
+const $ = id => document.getElementById(id);
+
+/* ================= Storage ================= */
+let storageOk = true;
+function load(key, fallback) {
+  try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
+  catch (e) { storageOk = false; return fallback; }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+  catch (e) {
+    storageOk = false;
+    message('storage', 'Could not save on this device. Storage is full or blocked (private browsing).', true);
+    return false;
+  }
+}
+
+const DEFAULTS = {
+  unit: 'km', theme: 'light', muted: false, metrics: { distance: true, time: true, pace: true, avg: false },
+  interval: 'dist1', custom: 0.5, voice: '', rate: 1, background: true
+};
+const stored = load('rungo.settings', {});
+const settings = { ...DEFAULTS, ...stored, metrics: { ...DEFAULTS.metrics, ...(stored.metrics || {}) } };
+let history = load('rungo.history', []);
+if (!Array.isArray(history)) history = [];
+
+/* ================= Messages ================= */
+function message(id, text, isError) {
+  clearMessage(id);
+  const div = document.createElement('div');
+  div.className = 'msg' + (isError ? ' error' : '');
+  div.dataset.id = id;
+  const span = document.createElement('span');
+  span.textContent = text;
+  const x = document.createElement('button');
+  x.textContent = '×';
+  x.setAttribute('aria-label', 'Dismiss');
+  x.onclick = () => div.remove();
+  div.append(span, x);
+  $('messages').append(div);
+}
+function clearMessage(id) {
+  const el = document.querySelector(`.msg[data-id="${id}"]`);
+  if (el) el.remove();
+}
+
+/* ================= Formatting ================= */
+const pad = n => String(n).padStart(2, '0');
+function fmtTime(ms) {
+  const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return (h ? h + ':' : '') + pad(m) + ':' + pad(s % 60);
+}
+/* secPerM -> "m:ss" per selected unit */
+function fmtPace(secPerM, unit = settings.unit) {
+  if (!secPerM || !isFinite(secPerM)) return '--:--';
+  const s = Math.round(secPerM * UNIT_M[unit]);
+  if (s >= 3600) return '--:--';
+  return Math.floor(s / 60) + ':' + pad(s % 60);
+}
+const fmtDist = m => (Math.floor(m / UNIT_M[settings.unit] * 100) / 100).toFixed(2);
+
+/* ================= Run state ================= */
+let run = null;   // {start, state:'acquiring'|'running'|'paused', banked, since, distance, marks, gaps}
+let anchor = null;      // last point from which distance was counted
+let lastFix = null;     // last accepted fix (for jump detection)
+let paceSamples = [];   // [activeMs, metres]
+let jumps = 0;
+let lastGoodAt = 0;     // wall clock of last usable fix
+let lastAccuracy = 0;
+let signalLost = false;
+let nextDistMark = 0, nextTimeMark = 0;
+
+const elapsed = () => !run ? 0 : run.banked + (run.state === 'running' ? Date.now() - run.since : 0);
+
+function haversine(a, b) {
+  const R = 6371008.8, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function currentPace() {
+  if (!run || run.state !== 'running' || signalLost || paceSamples.length < 2) return 0;
+  const first = paceSamples[0], last = paceSamples[paceSamples.length - 1];
+  const dt = last[0] - first[0], dd = last[1] - first[1];
+  if (elapsed() - last[0] > PACE_STALE || dt < 8000 || dd < 15) return 0;
+  return dt / 1000 / dd;
+}
+const averagePace = () => run && run.distance >= 20 ? elapsed() / 1000 / run.distance : 0;
+
+/* ================= Geolocation ================= */
+let watchId = null;
+const geoUsable = () => 'geolocation' in navigator && window.isSecureContext !== false;
+
+function startWatch() {
+  if (watchId !== null || !geoUsable()) return;
+  setGps('weak', 'Searching');
+  watchId = navigator.geolocation.watchPosition(onPosition, onGeoError,
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+}
+function stopWatch() {
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+  lastGoodAt = 0;
+  setGps('off', 'GPS off');
+}
+function setGps(q, text) { $('gps').dataset.q = q; $('gps').textContent = text; }
+
+function onGeoError(err) {
+  if (err.code === 1) { // permission denied
+    stopWatch();
+    setGps('bad', 'Denied');
+    if (run && run.state === 'acquiring') discardRun();
+    else if (run && run.state === 'running') pauseRun();
+    message('geo', 'Location permission is off, so distance cannot be tracked. Allow Location for this site (and for your browser in phone settings), reload, then tap Start.', true);
+  } else {
+    setGps('bad', 'No signal');
+    message('geo', err.code === 3 ? 'Still waiting for GPS. Move into the open, away from tall buildings.'
+      : 'Position unavailable. Check that Location is turned on.', false);
+  }
+  render();
+}
+
+function onPosition(pos) {
+  handleFix(pos);
+  render(); // show the change at once, not at the next tick
+}
+
+function handleFix(pos) {
+  const c = pos.coords;
+  lastAccuracy = Math.round(c.accuracy);
+  if (!isFinite(c.latitude) || !isFinite(c.longitude) || c.accuracy > MAX_ACCURACY) {
+    setGps('bad', `Weak ±${lastAccuracy} m`);
+    return;
+  }
+  clearMessage('geo');
+  setGps(c.accuracy <= 15 ? 'good' : 'weak', `GPS ±${lastAccuracy} m`);
+  const now = Date.now();
+  lastGoodAt = now;
+  if (document.hidden) hiddenFixes++;
+  if (signalLost) {
+    signalLost = false;
+    clearMessage('signal');
+    if (run && run.state === 'running') speech.enqueue('alert', () => 'GPS signal restored.');
+  }
+  if (!run || run.state === 'paused') return;
+
+  const p = { lat: c.latitude, lon: c.longitude, t: pos.timestamp || now, acc: c.accuracy };
+  if (run.state === 'acquiring') {
+    beginTiming();
+    anchor = lastFix = p;
+    return;
+  }
+  if (!anchor) { anchor = lastFix = p; return; }
+
+  const dt = (p.t - lastFix.t) / 1000;
+  if (dt <= 0) return;
+  // Implausible jump: skip it. Three in a row means the old point was wrong, so re-anchor.
+  if (haversine(lastFix, p) / dt > MAX_SPEED) {
+    if (++jumps >= 3) { anchor = lastFix = p; jumps = 0; paceSamples = []; run.gaps++; }
+    return;
+  }
+  jumps = 0;
+  const gap = p.t - lastFix.t;
+  lastFix = p;
+
+  const d = haversine(anchor, p);
+  if (gap > SIGNAL_LOST) { // back after a dropout
+    run.gaps++;
+    paceSamples = [];
+    if (gap <= MAX_BRIDGE && d >= MIN_STEP) addDistance(d);
+    anchor = p;
+    return;
+  }
+  const step = Math.min(MAX_STEP, Math.max(MIN_STEP, p.acc * 0.75));
+  if (d < step) return; // jitter: keep the anchor so slow real movement still adds up
+  if (c.speed !== null && c.speed !== undefined && c.speed >= 0 && c.speed < 0.4 && d < 2 * step) return;
+  if (!paceSamples.length) paceSamples.push([Math.max(0, elapsed() - (p.t - anchor.t)), run.distance]);
+  addDistance(d);
+  anchor = p;
+  const t = elapsed();
+  // After a stop, start the pace window afresh so standing time does not slow the reading.
+  if (paceSamples.length > 1 && t - paceSamples[paceSamples.length - 1][0] > PACE_STALE) paceSamples = [];
+  paceSamples.push([t, run.distance]);
+  while (paceSamples.length > 2 && t - paceSamples[0][0] > PACE_WINDOW) paceSamples.shift();
+  checkAnnouncements();
+}
+
+function addDistance(d) {
+  run.distance += d;
+  run.marks.push([Math.round(elapsed()), Math.round(run.distance * 10) / 10]);
+}
+
+/* ================= Run controls ================= */
+function beginTiming() {
+  run.state = 'running';
+  run.since = Date.now();
+  if (!run.start) run.start = Date.now();
+  resetAnnouncementMarks();
+  speech.enqueue('alert', () => 'Run started.');
+  persistRun();
+  render();
+}
+
+function startRun() {
+  if (!geoUsable()) { showSupportProblem(); return; }
+  speech.enqueue('alert', () => 'Finding GPS.'); // spoken inside the tap, which unlocks audio on iOS
+  run = { start: 0, state: 'acquiring', banked: 0, since: 0, distance: 0, marks: [], gaps: 0 };
+  anchor = lastFix = null; paceSamples = []; jumps = 0; signalLost = false;
+  stopWatch();  // restart so the first fix used is a fresh one
+  startWatch();
+  wake.on();
+  keepAlive.on();
+  render();
+}
+function pauseRun() {
+  run.banked = elapsed();
+  run.state = 'paused';
+  paceSamples = []; anchor = lastFix = null;
+  signalLost = false; clearMessage('signal');
+  speech.enqueue('alert', () => 'Paused.');
+  wake.off();
+  keepAlive.off();
+  persistRun();
+  render();
+}
+function resumeRun() {
+  if (!geoUsable()) { showSupportProblem(); return; }
+  clearMessage('recovered');
+  run.state = 'running';
+  run.since = Date.now();
+  anchor = lastFix = null;  // ground covered while paused is not counted
+  lastGoodAt = Date.now();
+  resetAnnouncementMarks();
+  stopWatch(); startWatch(); lastGoodAt = Date.now();
+  speech.enqueue('alert', () => 'Resumed.');
+  wake.on();
+  keepAlive.on();
+  render();
+}
+function discardRun() {
+  keepAlive.off();
+  clearMessage('wake');
+  run = null;
+  wake.off();
+  try { localStorage.removeItem('rungo.active'); } catch (e) {}
+  render();
+}
+function stopRun() {
+  if (!run) return;
+  if (run.state === 'acquiring') { speech.clear(); discardRun(); stopWatch(); return; }
+  const time = elapsed();
+  const record = {
+    id: Date.now(), start: run.start, time, distance: run.distance, gaps: run.gaps,
+    splits: { km: computeSplits(run.marks, 'km'), mi: computeSplits(run.marks, 'mi') }
+  };
+  history.unshift(record);
+  history = history.slice(0, 200);
+  const saved = save('rungo.history', history);
+  speech.clear();
+  speech.enqueue('alert', () => `Run complete. ${spokenDistance(record.distance)}, in ${spokenDuration(record.time)}.`);
+  if (saved) discardRun(); else { run = null; wake.off(); keepAlive.off(); render(); } // keep the backup if saving failed
+  stopWatch();
+  clearMessage('signal'); clearMessage('recovered'); clearMessage('hidden');
+  showSummary(record);
+}
+
+function persistRun() {
+  if (run && run.state !== 'acquiring') save('rungo.active', { ...run, banked: elapsed() });
+}
+function recoverRun() {
+  const r = load('rungo.active', null);
+  if (!r || !Array.isArray(r.marks)) return;
+  run = { ...r, state: 'paused', since: 0 };
+  message('recovered', 'Recovered an unfinished run. Tap Resume to continue, or hold Stop to save it.');
+}
+
+/* Time at each whole km/mi, interpolated between recorded points. */
+function computeSplits(marks, unit) {
+  const size = UNIT_M[unit], out = [];
+  let prevT = 0, prevD = 0, lastSplitT = 0;
+  for (const [t, d] of marks) {
+    while (d >= size * (out.length + 1)) {
+      const target = size * (out.length + 1);
+      const at = prevT + (t - prevT) * (target - prevD) / (d - prevD || 1);
+      out.push(Math.round(at - lastSplitT));
+      lastSplitT = at;
+    }
+    prevT = t; prevD = d;
+  }
+  return out;
+}
+
+/* ================= Voice ================= */
+const speech = (() => {
+  const supported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+  const STALE = 15000;
+  let queue = [], current = null, watchdog = 0, holdUntil = 0;
+
+  function pump() {
+    if (!supported || current || !queue.length) return;
+    const wait = holdUntil - Date.now();
+    if (wait > 0) { setTimeout(pump, wait + 5); return; }
+    const item = queue.shift();
+    if (Date.now() - item.at > STALE) { pump(); return; }
+    const text = item.build(); // built now, so the numbers are fresh
+    if (!text) { pump(); return; }
+    const u = new SpeechSynthesisUtterance(text);
+    const voice = speechSynthesis.getVoices().find(v => v.voiceURI === settings.voice);
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'en-US';
+    u.rate = settings.rate;
+    current = u;
+    const done = () => {
+      if (current !== u) return;
+      clearTimeout(watchdog); current = null; pump();
+    };
+    u.onend = done;
+    u.onerror = done;
+    // Some browsers never fire "end". Free the queue after a generous timeout.
+    watchdog = setTimeout(() => { if (current === u) { speechSynthesis.cancel(); holdUntil = Date.now() + 100; done(); } },
+      4000 + text.length * 130 / settings.rate);
+    speechSynthesis.resume();
+    speechSynthesis.speak(u);
+  }
+  function clear() {
+    if (!supported) return;
+    const busy = current || speechSynthesis.speaking;
+    queue = []; current = null; clearTimeout(watchdog);
+    if (busy) { speechSynthesis.cancel(); holdUntil = Date.now() + 100; }
+  }
+  return {
+    supported, clear,
+    enqueue(kind, build) {
+      if (!supported || settings.muted) return;
+      // Only the newest item of each kind is worth hearing.
+      if (kind !== 'alert') queue = queue.filter(q => q.kind !== kind);
+      queue.push({ kind, build, at: Date.now() });
+      pump();
+    },
+    now(build) { clear(); queue = [{ kind: 'now', build, at: Date.now() }]; pump(); }
+  };
+})();
+
+function spokenDistance(m) {
+  const v = Number(fmtDist(m));
+  return `${v} ${UNIT_WORD[settings.unit]}${v === 1 ? '' : 's'}`;
+}
+function spokenDuration(ms) {
+  const s = Math.floor(ms / 1000), parts = [];
+  for (const [n, w] of [[Math.floor(s / 3600), 'hour'], [Math.floor(s / 60) % 60, 'minute'], [s % 60, 'second']])
+    if (n) parts.push(`${n} ${w}${n === 1 ? '' : 's'}`);
+  return parts.join(' ') || '0 seconds';
+}
+function spokenPace(secPerM) {
+  if (fmtPace(secPerM) === '--:--') return 'not available';
+  return `${spokenDuration(Math.round(secPerM * UNIT_M[settings.unit]) * 1000)} per ${UNIT_WORD[settings.unit]}`;
+}
+function report(all) {
+  if (!run || run.state === 'acquiring') return run ? 'Still finding GPS.' : 'No run in progress.';
+  let m = settings.metrics;
+  if (all && !Object.values(m).some(Boolean)) m = DEFAULTS.metrics;
+  const parts = [];
+  if (m.distance) parts.push(`Distance, ${spokenDistance(run.distance)}`);
+  if (m.time) parts.push(`Time, ${spokenDuration(elapsed())}`);
+  if (m.pace) parts.push(`Current pace, ${spokenPace(currentPace())}`);
+  if (m.avg) parts.push(`Average pace, ${spokenPace(averagePace())}`);
+  return parts.length ? parts.join('. ') + '.' : '';
+}
+
+/* Returns {type:'dist'|'time', size: metres|ms} */
+function interval() {
+  const u = UNIT_M[settings.unit], c = Math.max(0.1, Number(settings.custom) || 1);
+  if (settings.interval === 'off') return null;
+  if (settings.interval === 'time5') return { type: 'time', size: 300000 };
+  if (settings.interval === 'customDist') return { type: 'dist', size: c * u };
+  if (settings.interval === 'customTime') return { type: 'time', size: c * 60000 };
+  return { type: 'dist', size: u };
+}
+function resetAnnouncementMarks() {
+  const i = interval();
+  if (!i || !run) return;
+  if (i.type === 'dist') nextDistMark = (Math.floor(run.distance / i.size) + 1) * i.size;
+  else nextTimeMark = (Math.floor(elapsed() / i.size) + 1) * i.size;
+}
+function checkAnnouncements() {
+  const i = interval();
+  if (!i || !run || run.state !== 'running') return;
+  const value = i.type === 'dist' ? run.distance : elapsed();
+  if (value >= (i.type === 'dist' ? nextDistMark : nextTimeMark)) {
+    resetAnnouncementMarks();
+    speech.enqueue('periodic', () => report(false));
+  }
+}
+
+/* ================= Screen wake lock ================= */
+const wake = {
+  lock: null,
+  async on() {
+    if (!('wakeLock' in navigator)) {
+      message('wake', 'This browser cannot keep the screen awake. Set auto-lock to "Never" for your run.');
+      return;
+    }
+    try {
+      if (!this.lock || this.lock.released) this.lock = await navigator.wakeLock.request('screen');
+      if (!run || run.state === 'paused') this.off();
+    } catch (e) { if (run) message('wake', 'Could not keep the screen awake (low battery mode?). Keep the screen on yourself.'); }
+  },
+  off() { if (this.lock) this.lock.release().catch(() => {}); this.lock = null; }
+};
+let hiddenAt = 0, hiddenFixes = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); hiddenFixes = 0; persistRun(); return; }
+  if (!run || run.state === 'paused') return;
+  wake.on();
+  keepAlive.on();
+  const secs = Math.round((Date.now() - hiddenAt) / 1000);
+  if (hiddenAt && secs > 15) {
+    if (hiddenFixes < secs / 10) {
+      message('hidden', `GPS mostly stopped during ${secs} seconds in the background, so distance may be short. Use Pocket mode instead of locking the phone.`, true);
+      stopWatch(); startWatch(); lastGoodAt = Date.now(); // some phones need a fresh watch
+    } else message('hidden', `GPS kept tracking during ${secs} seconds in the background.`);
+  }
+});
+window.addEventListener('pagehide', persistRun);
+
+/* ================= Background keep-alive ================= */
+/* A looping, near-silent clip makes some browsers keep the page (and GPS) alive when hidden. */
+const keepAlive = (() => {
+  let audio = null;
+  function clip() {
+    const rate = 8000, n = rate * 10, v = new DataView(new ArrayBuffer(44 + n * 2));
+    const text = (at, str) => [...str].forEach((ch, i) => v.setUint8(at + i, ch.charCodeAt(0)));
+    text(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    text(36, 'data'); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, i % 2 ? 2 : -2, true);
+    return URL.createObjectURL(new Blob([v], { type: 'audio/wav' }));
+  }
+  return {
+    on() {
+      if (!settings.background) return;
+      try {
+        if (!audio) { audio = new Audio(clip()); audio.loop = true; }
+        const p = audio.play();
+        if (p) p.catch(() => {});
+      } catch (e) { /* keep-alive is optional */ }
+    },
+    off() { if (audio) audio.pause(); }
+  };
+})();
+
+/* ================= Pocket mode ================= */
+/* Black screen that ignores stray touches. The screen stays unlocked, so GPS keeps working. */
+function setPocket(on) { $('pocket').hidden = !on; if (on) render(); }
+$('pocketBtn').onclick = () => setPocket(true);
+let unlockTimer = 0;
+const unlock = $('unlock');
+function cancelUnlock() { clearTimeout(unlockTimer); unlock.classList.remove('holding'); }
+unlock.addEventListener('pointerdown', () => {
+  cancelUnlock(); unlock.classList.add('holding');
+  unlockTimer = setTimeout(() => { cancelUnlock(); setPocket(false); }, 1000);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(n => unlock.addEventListener(n, cancelUnlock));
+unlock.addEventListener('click', e => { if (e.detail === 0) setPocket(false); }); // keyboard
+$('pocket').addEventListener('contextmenu', e => e.preventDefault());
+
+/* ================= Rendering ================= */
+function render() {
+  const t = elapsed();
+  $('time').textContent = fmtTime(t);
+  $('time').classList.toggle('long', t >= 3600000);
+  $('dist').textContent = fmtDist(run ? run.distance : 0);
+  $('pace').textContent = fmtPace(currentPace());
+  $('avg').textContent = fmtPace(averagePace());
+  document.querySelectorAll('.du').forEach(e => e.textContent = settings.unit);
+  document.querySelectorAll('.pu').forEach(e => e.textContent = 'min/' + settings.unit);
+
+  const state = run ? run.state : 'idle';
+  $('state').textContent = { idle: 'Ready', acquiring: 'Finding GPS… timer starts on lock',
+    running: signalLost ? 'GPS lost · timer running' : 'Running', paused: 'Paused' }[state];
+  const main = $('main');
+  main.textContent = { idle: 'Start', acquiring: 'Cancel', running: 'Pause', paused: 'Resume' }[state];
+  main.dataset.mode = state === 'running' || state === 'acquiring' ? 'pause' : 'go';
+  main.disabled = state === 'idle' && !geoUsable();
+  $('pocketBtn').hidden = state !== 'running';
+  if (state !== 'running') $('pocket').hidden = true;
+  if (!$('pocket').hidden) {
+    $('pkTime').textContent = fmtTime(t);
+    $('pkInfo').textContent = `${fmtDist(run.distance)} ${settings.unit} · ${fmtPace(currentPace())} /${settings.unit}` + (signalLost ? ' · GPS lost' : '');
+  }
+  $('stop').disabled = state !== 'running' && state !== 'paused';
+  $('mute').setAttribute('aria-pressed', settings.muted);
+  $('mute').firstElementChild.textContent = settings.muted ? '🔇' : '🔊';
+  $('mute').lastElementChild.textContent = settings.muted ? 'Muted' : 'Mute';
+  $('mute').disabled = $('say').disabled = !speech.supported;
+}
+
+let ticks = 0;
+setInterval(() => {
+  if (run && run.state === 'running') {
+    if (!signalLost && Date.now() - lastGoodAt > SIGNAL_LOST) {
+      signalLost = true;
+      setGps('bad', 'No signal');
+      message('signal', 'GPS signal lost. The timer is still running and distance will catch up (straight line) when the signal returns.', true);
+      speech.enqueue('alert', () => 'GPS signal lost.');
+    }
+    checkAnnouncements();
+    if (++ticks % 10 === 0) persistRun();
+  }
+  render();
+}, 500);
+
+/* ================= Panels, summary, history ================= */
+function showPanel(id) {
+  document.querySelectorAll('.panel').forEach(p => p.hidden = p.id !== id);
+  if (id) $(id).scrollTop = 0;
+}
+let shownRun = null;
+function showSummary(r) {
+  shownRun = r;
+  const u = settings.unit;
+  $('sumDate').textContent = new Date(r.start).toLocaleString();
+  const stats = [[fmtDist(r.distance), u], [fmtTime(r.time), 'time'],
+    [fmtPace(r.distance >= 20 ? r.time / 1000 / r.distance : 0), 'avg min/' + u],
+    [r.splits[u].length ? fmtPace(Math.min(...r.splits[u]) / 1000 / UNIT_M[u]) : '--:--', 'best split']];
+  $('sumStats').innerHTML = stats.map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('');
+  const rows = r.splits[u].map((ms, i) =>
+    `<tr><td>${i + 1} ${u}</td><td>${fmtTime(ms)}</td><td>${fmtPace(ms / 1000 / UNIT_M[u])}</td></tr>`);
+  const restD = r.distance - r.splits[u].length * UNIT_M[u];
+  const restT = r.time - r.splits[u].reduce((a, b) => a + b, 0);
+  if (restD >= 20) rows.push(`<tr><td>+${fmtDist(restD)} ${u}</td><td>${fmtTime(restT)}</td><td>${fmtPace(restT / 1000 / restD)}</td></tr>`);
+  $('sumSplits').innerHTML = rows.join('') || '<tr><td colspan="3">Too short for splits.</td></tr>';
+  $('sumNote').textContent = r.gaps ? `GPS dropped or jumped ${r.gaps} time(s), so distance is approximate.` : '';
+  showPanel('summaryPanel');
+}
+function showHistory() {
+  const list = $('historyList');
+  list.innerHTML = '';
+  if (!history.length) list.innerHTML = '<p class="note">No runs yet. Your finished runs will appear here.</p>';
+  for (const r of history) {
+    const b = document.createElement('button');
+    b.className = 'run';
+    const a = document.createElement('span'), c = document.createElement('span');
+    a.textContent = new Date(r.start).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    c.textContent = `${fmtDist(r.distance)} ${settings.unit} · ${fmtTime(r.time)}`;
+    b.append(a, c);
+    b.onclick = () => showSummary(r);
+    list.append(b);
+  }
+  showPanel('historyPanel');
+}
+$('deleteRun').onclick = () => {
+  if (!shownRun || !confirm('Delete this run?')) return;
+  history = history.filter(r => r.id !== shownRun.id);
+  save('rungo.history', history);
+  showHistory();
+};
+
+/* ================= Settings ================= */
+function fillIntervals() {
+  const u = settings.unit;
+  $('sInterval').innerHTML = [['dist1', `Every 1 ${u}`], ['time5', 'Every 5 minutes'],
+    ['customDist', `Custom distance (${u})`], ['customTime', 'Custom time (minutes)'], ['off', 'Only when I tap Say now']]
+    .map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  $('sInterval').value = settings.interval;
+  $('sCustom').hidden = !settings.interval.startsWith('custom');
+  $('sCustom').value = settings.custom;
+}
+function fillVoices() {
+  if (!speech.supported) return;
+  const all = speechSynthesis.getVoices();
+  const english = all.filter(v => /^en/i.test(v.lang));
+  const sel = $('sVoice');
+  sel.innerHTML = '';
+  sel.add(new Option('Device default', ''));
+  (english.length ? english : all).forEach(v => sel.add(new Option(`${v.name} (${v.lang})`, v.voiceURI)));
+  sel.value = settings.voice;
+  if (sel.selectedIndex < 0) sel.value = '';
+}
+function applySettings() {
+  document.documentElement.dataset.theme = settings.theme;
+  document.querySelector('meta[name=theme-color]').content = settings.theme === 'dark' ? '#000000' : '#ffffff';
+  $('sUnit').value = settings.unit;
+  $('sTheme').value = settings.theme;
+  $('mDistance').checked = settings.metrics.distance;
+  $('mTime').checked = settings.metrics.time;
+  $('mPace').checked = settings.metrics.pace;
+  $('mAvg').checked = settings.metrics.avg;
+  $('sRate').value = settings.rate;
+  $('sBg').checked = settings.background;
+  $('rateOut').textContent = Number(settings.rate).toFixed(1) + '×';
+  fillIntervals();
+  render();
+}
+function changed() { save('rungo.settings', settings); applySettings(); resetAnnouncementMarks(); }
+
+$('sUnit').onchange = e => { settings.unit = e.target.value; changed(); };
+$('sTheme').onchange = e => { settings.theme = e.target.value; changed(); };
+for (const [id, key] of [['mDistance', 'distance'], ['mTime', 'time'], ['mPace', 'pace'], ['mAvg', 'avg']])
+  $(id).onchange = e => { settings.metrics[key] = e.target.checked; changed(); };
+$('sInterval').onchange = e => { settings.interval = e.target.value; changed(); };
+$('sCustom').onchange = e => { settings.custom = Math.min(600, Math.max(0.1, Number(e.target.value) || 1)); changed(); };
+$('sBg').onchange = e => {
+  settings.background = e.target.checked; changed();
+  if (settings.background && run && run.state !== 'paused') keepAlive.on(); else keepAlive.off();
+};
+$('sVoice').onchange = e => { settings.voice = e.target.value; changed(); };
+$('sRate').oninput = e => { settings.rate = Number(e.target.value); changed(); };
+$('testVoice').onclick = () => {
+  if (settings.muted) { message('muted', 'Voice is muted. Tap Muted to turn it on.'); return; }
+  speech.now(() => `Distance, 2 ${UNIT_WORD[settings.unit]}s. Current pace, 5 minutes 30 seconds.`);
+};
+
+/* ================= Buttons ================= */
+$('openSettings').onclick = () => showPanel('settingsPanel');
+$('openHistory').onclick = showHistory;
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => showPanel(null));
+$('gps').onclick = () => { if (!geoUsable()) showSupportProblem(); else { stopWatch(); startWatch(); if (run) lastGoodAt = Date.now(); } };
+
+$('main').onclick = () => {
+  showPanel(null);
+  if (!run) startRun();
+  else if (run.state === 'acquiring') stopRun();
+  else if (run.state === 'running') pauseRun();
+  else resumeRun();
+};
+$('mute').onclick = () => {
+  settings.muted = !settings.muted;
+  if (settings.muted) speech.clear(); else speech.enqueue('alert', () => 'Voice on.');
+  clearMessage('muted');
+  save('rungo.settings', settings);
+  render();
+};
+$('say').onclick = () => {
+  if (settings.muted) { message('muted', 'Voice is muted. Tap Muted to turn it on.'); return; }
+  speech.now(() => report(true) || 'No metrics selected.');
+};
+
+/* Stop needs a one-second hold so a sweaty or pocket tap cannot end a run. */
+let holdTimer = 0;
+const stopBtn = $('stop');
+function cancelHold() { clearTimeout(holdTimer); stopBtn.classList.remove('holding'); }
+stopBtn.addEventListener('pointerdown', e => {
+  if (stopBtn.disabled || e.button > 0) return;
+  cancelHold();
+  stopBtn.classList.add('holding');
+  holdTimer = setTimeout(() => { cancelHold(); if (navigator.vibrate) navigator.vibrate(100); stopRun(); }, 1000);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(n => stopBtn.addEventListener(n, cancelHold));
+stopBtn.addEventListener('contextmenu', e => e.preventDefault());
+stopBtn.addEventListener('click', e => { if (e.detail === 0 && confirm('Stop and save this run?')) stopRun(); }); // keyboard
+
+/* ================= Startup ================= */
+function showSupportProblem() {
+  if (window.isSecureContext === false)
+    message('support', 'GPS only works over HTTPS or on localhost. Open Run.Go from a secure address.', true);
+  else if (!('geolocation' in navigator))
+    message('support', 'This browser does not support location, so runs cannot be tracked. Try Chrome, Safari, Edge or Firefox.', true);
+}
+
+recoverRun();
+applySettings();
+showSupportProblem();
+if (!speech.supported) {
+  message('voice', 'This browser has no speech support. Tracking works, but there is no voice feedback.');
+  $('voiceSet').hidden = true;
+} else {
+  fillVoices();
+  if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', fillVoices);
+}
+if (!storageOk) message('storage', 'Storage is blocked, so settings and history will not be saved.', true);
+// Warm up GPS early, but only if permission was already granted (no surprise prompt).
+if (geoUsable() && navigator.permissions) {
+  navigator.permissions.query({ name: 'geolocation' })
+    .then(p => { if (p.state === 'granted') startWatch(); }).catch(() => {});
+}
+// Offline support and "Add to Home Screen"
+if ('serviceWorker' in navigator && window.isSecureContext && location.protocol.startsWith('http'))
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
